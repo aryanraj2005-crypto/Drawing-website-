@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Drawing App</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+  <style>
+    body { background: #212121; color: #eee; font-family: 'Segoe UI',Arial,sans-serif; margin:0; }
+    main { max-width:500px; margin:24px auto 0; background:#24274d; border-radius:21px; box-shadow:0 2px 22px #160c5322; padding:1.5em 0 1.5em 0; }
+    h1 { text-align:center;margin-top:0;margin-bottom:20px;}
+    .bar, .layers-panel { display:flex; align-items:center; flex-wrap:wrap; gap:14px;justify-content:center;}
+    .canvas-wrap {position:relative; width:420px; height:320px; margin:18px auto 0;}
+    .layer-canvas { position:absolute; left:0; top:0; background:transparent; border-radius:13px;}
+    #main-canvas { z-index:5; background:#fff6e0; box-shadow:0 2px 8px #0002;}
+    .btn { background:#ff9800; color:#fff; border:none; border-radius:6px; font-size:1em; padding:.6em 1.6em; font-weight:600; margin:0 .1em .1em 0; cursor:pointer;}
+    .btn:active {transform:scale(0.96);}
+    .palette {display:flex; gap:7px;}
+    .cbox { width:28px; height:28px; border-radius:50%; border:2px solid #224; cursor:pointer;}
+    .cbox.active { border:3px solid #FF9800;}
+    label, input, select { font-size:1em;}
+    input[type="range"] { accent-color:#ff9800;}
+    #color-wheel { width:38px; height:38px; border:none; padding:0; background:none;}
+    .tool-btn, .shape-btn, .eraser-btn {width:28px;height:28px;display:inline-flex;align-items:center;justify-content:center;border-radius:4px;cursor:pointer;background:#2B194F;border:2px solid #666;transition:0.11s;font-size:1.1em;}
+    .tool-btn.active, .shape-btn.active, .eraser-btn.active {border:2.4px solid #FF9800;background:#3d2a8a;}
+    .layers-panel {margin-top:14px;}
+    .layer-btn {padding:.3em .9em; margin:0 2px; background:#6066b6;color:#fff; font-size:0.95em; border-radius:8px; border:none;}
+    .layer-btn.active {background:#ff9800;}
+    .hide-layer {font-size:1.1em; background:none; border:none; color:#ff9800;cursor:pointer;}
+    .hide-layer.inactive {color:#999;}
+    @media(max-width:510px){ .canvas-wrap{width:97vw!important; height:68vw!important;} .layer-canvas{width:97vw!important;height:68vw!important;}}
+  </style>
+</head>
+<body>
+<main>
+  <h1> Drawing App</h1>
+  <!-- Controls -->
+  <div class="bar">
+    <!-- Tools -->
+    <button class="tool-btn active" id="brushTool" title="Brush">🖌️</button>
+    <button class="eraser-btn" id="eraserTool" title="Eraser">🧽</button>
+    <select id="shapeTool">
+      <option value="round">●</option>
+      <option value="square">■</option>
+    </select>
+    <!-- Color controls -->
+    <div class="palette" id="palette"></div>
+    <input type="color" id="color-wheel" title="Color Wheel">
+    <!-- Size -->
+    <label>Size:
+      <input type="range" min="1" max="40" value="8" id="sizeSel">
+    </label>
+    <!-- Actions -->
+    <button class="btn" onclick="clearLayer()">Clear Layer</button>
+    <button class="btn" onclick="downloadImage()">Download</button>
+  </div>
+  <!-- Layer controls -->
+  <div class="layers-panel" id="layersPanel"></div>
+  <!-- Canvas -->
+  <div class="canvas-wrap" id="canvasWrap"></div>
+</main>
+<script>
+const W = 420, H = 320;
+const COLORS = ['#000','#ff9800','#2196f3','#f50057','#4caf50','#fff','#8D5C2F','#FFEB3B','#00bcd4','#EA4D2C','#6629CB'];
+
+let TOOL = 'brush', SHAPE='round', CURCOLOR='#000', CURSIZE=8;
+
+let layers=[],activeLayer=0;
+
+function makeLayer(z,visible=true){
+  let c=document.createElement('canvas');
+  c.className='layer-canvas';
+  c.width=W; c.height=H; c.style.zIndex=z;
+  c.style.display=visible?'block':'none';
+  return c;
+}
+// Layer Buttons UI
+function updateLayersPanel(){
+  let p=document.getElementById('layersPanel');
+  p.innerHTML='';
+  layers.forEach((ly,i)=>{
+    let b=document.createElement('button');
+    b.innerText='Layer '+(i+1);
+    b.className='layer-btn'+(i===activeLayer?' active':'');
+    b.onclick=()=>{activeLayer=i; updateLayersPanel();};
+    p.appendChild(b);
+    let h=document.createElement('button');
+    h.className='hide-layer'+(ly.style.display==='none'?' inactive':'');
+    h.innerText=ly.style.display==='none'?'👁️‍🗨️':'👁️';
+    h.onclick=()=>{ly.style.display=ly.style.display==='none'?'block':'none';h.classList.toggle('inactive');};
+    p.appendChild(h);
+    if(layers.length>1){
+      let d=document.createElement('button');
+      d.className='layer-btn';d.textContent='🗑️';
+      d.onclick=()=>{
+        if(confirm('Delete this layer?')){
+          ly.remove();layers.splice(i,1);if(activeLayer>=layers.length)activeLayer=layers.length-1;updateLayersPanel();
+        }
+      };
+      p.appendChild(d);
+    }
+  });
+  let n=document.createElement('button');
+  n.textContent='+ Layer'; n.className='layer-btn';
+  n.onclick=()=>{addLayer();};p.appendChild(n);
+}
+function addLayer(){
+  let c = makeLayer(6+layers.length);
+  document.getElementById('canvasWrap').appendChild(c);
+  layers.push(c);
+  activeLayer=layers.length-1;
+  updateLayersPanel();
+}
+
+function addPalette(){
+  const paletteDiv = document.getElementById('palette');
+  paletteDiv.innerHTML='';
+  for(let c of COLORS){
+    let d=document.createElement('div'); d.className='cbox';
+    d.style.background=c; d.onclick=()=>{CURCOLOR=c; setActiveColor();};
+    paletteDiv.appendChild(d);
+  }
+  setActiveColor();
+}
+function setActiveColor(){
+  document.querySelectorAll('.cbox').forEach(x=>x.classList.remove('active'));
+  [...document.querySelectorAll('.cbox')].find(x=>x.style.backgroundColor===CURCOLOR)?.classList.add('active');
+}
+// Drawing logic
+function getXY(e, c){
+  if(e.touches){
+    let r=c.getBoundingClientRect();
+    return { x:(e.touches[0].clientX-r.left)/r.width*c.width, y:(e.touches[0].clientY-r.top)/r.height*c.height };
+  }
+  return { x:e.offsetX, y:e.offsetY };
+}
+function drawPoint(ctx, x, y, shape, color, size){
+  ctx.save();
+  ctx.fillStyle = color;
+  ctx.strokeStyle = color;
+  if(shape==='round') ctx.beginPath(), ctx.arc(x, y, size/2, 0, Math.PI*2), ctx.fill();
+  else ctx.fillRect(x-size/2, y-size/2, size, size);
+  ctx.restore();
+}
+function drawLine(ctx, x0, y0, x1, y1, shape, color, size){
+  let dx=x1-x0,dy=y1-y0,dist=Math.sqrt(dx*dx+dy*dy);
+  if(dist===0){drawPoint(ctx,x0,y0,shape,color,size);return;}
+  let steps=Math.ceil(dist/(size/2));
+  for(let t=0;t<=1;t+=1/steps){
+    let x=x0+t*dx,y=y0+t*dy;
+    drawPoint(ctx,x,y,shape,color,size);
+  }
+}
+function attachDraw(c){
+  let painting=false,last={x:0,y:0};
+  c.onmousedown=e=>{painting=true; last=getXY(e,c);}
+  c.ontouchstart=e=>{painting=true; last=getXY(e,c);}
+  c.onmouseup=c.onmouseleave=e=>{painting=false;}
+  c.ontouchend=e=>{painting=false;}
+  c.onmousemove=function(e){if(!painting)return;drawIt(getXY(e,c),c,last); last=getXY(e,c);}
+  c.ontouchmove=function(e){if(!painting)return;e.preventDefault();drawIt(getXY(e,c),c,last); last=getXY(e,c);}
+}
+function drawIt(cur, c, last){
+  let ctx = c.getContext('2d');
+  let mode = TOOL;
+  let color = mode==='eraser' ? '#fff6e0' : CURCOLOR;
+  let size = Number(document.getElementById('sizeSel').value);
+  let shape = SHAPE;
+  drawLine(ctx, last.x, last.y, cur.x, cur.y, shape, color, size);
+}
+// --- Brush/Eraser tool select
+document.getElementById('brushTool').onclick = ()=>{
+  TOOL='brush';
+  brushActive();
+};
+document.getElementById('eraserTool').onclick = ()=>{
+  TOOL='eraser';
+  brushActive();
+};
+function brushActive(){
+  document.getElementById('brushTool').classList.toggle('active', TOOL==='brush');
+  document.getElementById('eraserTool').classList.toggle('active', TOOL==='eraser');
+}
+// --- Brush shape
+document.getElementById('shapeTool').onchange = function(){
+  SHAPE = this.value;
+}
+document.getElementById('sizeSel').oninput = function(){ CURSIZE = this.value; }
+// --- Color wheel
+document.getElementById('color-wheel').oninput = function(){
+  CURCOLOR=this.value;setActiveColor();
+};
+// --- Layer system
+function clearLayer(){
+  let ctx=layers[activeLayer].getContext('2d');
+  ctx.clearRect(0,0,W,H);
+}
+function downloadImage(){
+  let temp = document.createElement('canvas'); temp.width=W; temp.height=H;
+  let tctx = temp.getContext('2d');
+  for(let l of layers){ if(l.style.display!=='none') tctx.drawImage(l,0,0);}
+  let link = document.createElement('a');
+  link.download='drawing.png'; link.href=temp.toDataURL(); link.click();
+}
+
+// --- INIT
+function init(){
+  const wrap=document.getElementById('canvasWrap');
+  wrap.innerHTML='';
+  layers=[]; for(let i=0;i<2;i++){ //two base layers
+    let c=makeLayer(6+i);
+    wrap.appendChild(c); layers.push(c);
+  }
+  activeLayer=0;
+  updateLayersPanel();
+  addPalette();
+  document.getElementById('color-wheel').value="#000000";
+  CURCOLOR="#000";
+  document.getElementById('brushTool').classList.add('active');
+  document.getElementById('eraserTool').classList.remove('active');
+  brushActive();
+  // Attach events
+  for(let c of layers){
+    attachDraw(c);
+  }
+}
+init();
+</script>
+</body>
+</html>
